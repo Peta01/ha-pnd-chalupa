@@ -113,3 +113,37 @@ def test_store(tmp_path):
     base, hours = st.hourly_since(elm, t(10, 15))
     assert base == pytest.approx(1.0)
     assert hours == [(t(10, 0), pytest.approx(3.0))]
+
+
+class _H:
+    def __init__(self, *cookies):
+        self._c = list(cookies)
+
+    def getall(self, _name, _default=None):
+        return self._c
+
+
+def test_cookie_store_weblogic_and_paths():
+    from yarl import URL
+    st = pnd.CookieStore()
+    pnd_url = URL("https://pnd.cezdistribuce.cz/cezpnd2/login/oauth2/code/x")
+    st.update(pnd_url, _H(
+        "JSESSIONID=AbC!-123456!789; path=/cezpnd2; secure; HttpOnly",
+        "TS_userip=x; Path=/; Domain=.cez.cz",          # cizí doména -> zahodit
+        "BIGip=1; path=/",
+    ))
+    st.update(URL("https://mepas.cez.cz/cas/login"), _H("JSESSIONID=cas1; Path=/cas"))
+    h = st.header(URL("https://pnd.cezdistribuce.cz/cezpnd2/external/data"))
+    assert h == "JSESSIONID=AbC!-123456!789; BIGip=1"  # hodnota beze změny, delší cesta první
+    assert st.header(URL("https://mepas.cez.cz/cas/oidc/x")) == "JSESSIONID=cas1"
+    # nová hodnota přepíše starou, Max-Age=0 smaže
+    st.update(pnd_url, _H("JSESSIONID=new; path=/cezpnd2", "BIGip=; Max-Age=0; path=/"))
+    assert st.header(URL("https://pnd.cezdistribuce.cz/cezpnd2/")) == "JSESSIONID=new"
+
+
+def test_cookie_store_default_path():
+    from yarl import URL
+    st = pnd.CookieStore()
+    st.update(URL("https://h.cz/a/b/c"), _H("x=1"))
+    assert st.header(URL("https://h.cz/a/b/d")) == "x=1"
+    assert st.header(URL("https://h.cz/a/z")) is None

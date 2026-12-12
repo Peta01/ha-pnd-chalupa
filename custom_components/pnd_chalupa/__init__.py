@@ -19,8 +19,8 @@ type PndConfigEntry = ConfigEntry[PndCoordinator]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: PndConfigEntry) -> bool:
-    # vlastní cookie jar: session PND/CAS nesmí sdílet cookies s jinými integracemi
-    session = async_create_clientsession(hass, cookie_jar=aiohttp.CookieJar())
+    # cookies si vede PndClient sám (CookieStore); aiohttp jar je vypnutý
+    session = async_create_clientsession(hass, cookie_jar=aiohttp.DummyCookieJar())
     client = PndClient(session, entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD])
     store = IntervalStore(hass.config.path(DB_FILE))
     await hass.async_add_executor_job(store.init)

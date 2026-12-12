@@ -36,7 +36,7 @@ class PndConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _validate(self, username: str, password: str, elm: str | None) -> dict[str, str]:
         self._error_detail = ""
         session = async_create_clientsession(
-            self.hass, auto_cleanup=False, cookie_jar=aiohttp.CookieJar())
+            self.hass, auto_cleanup=False, cookie_jar=aiohttp.DummyCookieJar())
         try:
             client = PndClient(session, username, password)
             await client.login()

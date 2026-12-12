@@ -39,7 +39,7 @@ async def main():
     if not user or not pw or not ELM:
         sys.exit("Nastav PND_USER, PND_PASS a PND_ELM.")
     day = date.fromisoformat(sys.argv[1]) if len(sys.argv) > 1 else date.today() - timedelta(days=2)
-    async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar()) as s:
+    async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as s:
         c = pnd.PndClient(s, user, pw)
         await c.login()
         print("[1] přihlášení OK (aiohttp)")

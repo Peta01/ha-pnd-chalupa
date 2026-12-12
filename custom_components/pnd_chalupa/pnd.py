@@ -12,7 +12,6 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from html import unescape
-from http.cookies import CookieError, Morsel
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -159,11 +158,81 @@ def month_chunks(day_from: date, day_to: date) -> list[tuple[date, date]]:
 # ------------------------------------------------------------------- klient
 
 
+class CookieStore:
+    """Jednoduché úložiště cookies ve stylu prohlížeče (doména + cesta).
+
+    Hodnoty se posílají přesně tak, jak přišly. Úložiště v aiohttp v HA (Python 3.14)
+    session cookie PND (WebLogic JSESSIONID) zpět neposílalo -> smyčka PND <-> CAS.
+    Session pro PndClient proto musí mít aiohttp.DummyCookieJar.
+    """
+
+    def __init__(self) -> None:
+        # (doména, jen_host, cesta, název) -> hodnota
+        self._c: dict[tuple[str, bool, str, str], str] = {}
+
+    def clear(self) -> None:
+        self._c.clear()
+
+    def __len__(self) -> int:
+        return len(self._c)
+
+    @staticmethod
+    def _default_path(path: str) -> str:
+        if not path.startswith("/") or path.count("/") <= 1:
+            return "/"
+        return path[: path.rindex("/")]
+
+    def update(self, url: URL, headers: Any) -> list[str]:
+        """Uloží Set-Cookie z odpovědi. Vrací názvy uložených cookies."""
+        host = (url.host or "").lower()
+        names = []
+        for raw in headers.getall("Set-Cookie", []):
+            first, *attrs = raw.split(";")
+            name, _, value = first.partition("=")
+            name, value = name.strip(), value.strip()
+            if not name:
+                continue
+            opts: dict[str, str] = {}
+            for a in attrs:
+                k, _, v = a.strip().partition("=")
+                opts[k.strip().lower()] = v.strip()
+            domain = opts.get("domain", "").lstrip(".").lower()
+            if domain and host != domain and not host.endswith("." + domain):
+                continue  # cizí doména (např. .cez.cz z cezdistribuce.cz) – prohlížeč ji zahodí
+            path = opts.get("path") or self._default_path(url.path)
+            key = (domain or host, not domain, path, name)
+            max_age = opts.get("max-age", "")
+            if max_age.lstrip("-").isdigit() and int(max_age) <= 0:
+                self._c.pop(key, None)
+                continue
+            self._c[key] = value
+            names.append(name)
+        return names
+
+    def header(self, url: URL) -> str | None:
+        """Hodnota hlavičky Cookie pro požadavek (delší cesta dřív, jako prohlížeč)."""
+        host = (url.host or "").lower()
+        path = url.path or "/"
+        items = []
+        for (domain, host_only, cpath, name), value in self._c.items():
+            if host_only:
+                if host != domain:
+                    continue
+            elif host != domain and not host.endswith("." + domain):
+                continue
+            if not (path == cpath or cpath == "/" or path.startswith(cpath.rstrip("/") + "/")):
+                continue
+            items.append((len(cpath), name, value))
+        items.sort(key=lambda x: -x[0])
+        return "; ".join(f"{n}={v}" for _, n, v in items) or None
+
+
 class PndClient:
-    """Asynchronní klient PND. Session musí mít vlastní cookie jar."""
+    """Asynchronní klient PND. Session má mít aiohttp.DummyCookieJar (cookies řeší CookieStore)."""
 
     def __init__(self, session: aiohttp.ClientSession, username: str, password: str) -> None:
         self._session = session
+        self._cookies = CookieStore()
         self._username = username
         self._password = password
         self._logged_in = False
@@ -176,7 +245,7 @@ class PndClient:
 
     async def login(self) -> None:
         """Přihlášení přes CAS. Při výpadku spojení zkusí celý tok znovu."""
-        self._session.cookie_jar.clear()
+        self._cookies.clear()
         last: Exception | None = None
         for attempt in range(1, LOGIN_ATTEMPTS + 1):
             try:
@@ -186,52 +255,13 @@ class PndClient:
             except (aiohttp.ClientConnectionError, asyncio.TimeoutError) as err:
                 last = err
                 _LOGGER.debug("PND login pokus %s: %r", attempt, err)
-                self._session.cookie_jar.clear()
+                self._cookies.clear()
                 await asyncio.sleep(3 * attempt)
         raise PndError(f"Přihlášení do PND selhalo ({LOGIN_ATTEMPTS}×): {last!r}")
 
-    def _store_missing_cookies(self, r: aiohttp.ClientResponse) -> tuple[list[str], list[str]]:
-        """Ověří, že cookies z odpovědi jsou v jaru s novou hodnotou; jinak je doplní.
-
-        aiohttp (Python 3.14) některé Set-Cookie zahodí – typicky novou JSESSIONID
-        PND po přihlášení – a pak vznikne smyčka PND <-> CAS.
-        Vrací (názvy nastavovaných cookies, názvy doplněných ručně).
-        """
-        host = (r.url.host or "").lower()
-        seen, fixed = [], []
-        for raw in r.headers.getall("Set-Cookie", []):
-            first, *attrs = raw.split(";")
-            name, _, value = first.partition("=")
-            name, value = name.strip(), value.strip()
-            if not name:
-                continue
-            opts = {}
-            for a in attrs:
-                k, _, v = a.strip().partition("=")
-                if k.lower() in ("path", "domain"):
-                    opts[k.lower()] = v.strip()
-            domain = opts.get("domain", "").lstrip(".").lower()
-            if domain and host != domain and not host.endswith("." + domain):
-                continue  # cizí doména (např. .cez.cz z cezdistribuce.cz) – prohlížeč ji taky zahodí
-            seen.append(name)
-            want_domain = domain or host
-            ok = any(
-                c.key == name and value in (c.value, c.coded_value)
-                and (c["domain"] or "").lstrip(".").lower() in (want_domain, "")
-                for c in self._session.cookie_jar
-            )
-            if ok or not value:
-                continue
-            fixed.append(name)
-            try:
-                m: Morsel = Morsel()
-                m.set(name, value, value)
-                for k, v in opts.items():
-                    m[k] = v
-                self._session.cookie_jar.update_cookies({name: m}, response_url=r.url)
-            except (CookieError, ValueError) as err:
-                _LOGGER.warning("PND: cookie %s nelze uložit: %s", name, err)
-        return seen, fixed
+    def _headers(self, url: URL, base: dict[str, str]) -> dict[str, str]:
+        cookie = self._cookies.header(url)
+        return {**base, "Cookie": cookie} if cookie else dict(base)
 
     async def _follow(self, method: str, url: URL | str, data: Any = None
                       ) -> tuple[int, URL, str]:
@@ -239,16 +269,16 @@ class PndClient:
         url = URL(url) if isinstance(url, str) else url
         chain: list[str] = []
         for _ in range(MAX_HOPS):
+            sent = self._headers(url, HEADERS).get("Cookie", "")
             async with self._session.request(
-                method, url, data=data, headers=HEADERS,
+                method, url, data=data, headers=self._headers(url, HEADERS),
                 allow_redirects=False, timeout=TIMEOUT,
             ) as r:
-                seen, fixed = self._store_missing_cookies(r)
+                seen = self._cookies.update(r.url, r.headers)
                 hop = f"{r.status} {method} {url.host}{url.path}"
+                hop += f" sent={[c.split('=')[0] for c in sent.split('; ') if c]}"
                 if seen:
                     hop += f" set={seen}"
-                if fixed:
-                    hop += f" doplněno={fixed}"
                 chain.append(hop)
                 _LOGGER.debug("PND %s", hop)
                 if r.status not in REDIRECTS:
@@ -290,12 +320,14 @@ class PndClient:
         for retry in (False, True):
             if not self._logged_in:
                 await self.login()
-            headers = JSON_HEADERS if body is not None else {
+            base = JSON_HEADERS if body is not None else {
                 k: v for k, v in JSON_HEADERS.items() if k != "Content-Type"}
+            target = URL(url)
             async with self._session.request(
-                method, url, json=body, headers=headers,
+                method, target, json=body, headers=self._headers(target, base),
                 allow_redirects=False, timeout=TIMEOUT,
             ) as r:
+                self._cookies.update(r.url, r.headers)
                 ctype = r.headers.get("Content-Type", "")
                 text = await r.text()
                 where = url.removeprefix(BASE)
