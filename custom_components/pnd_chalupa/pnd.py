@@ -12,10 +12,12 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from html import unescape
+from http.cookies import CookieError, Morsel
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import aiohttp
+from yarl import URL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -43,6 +45,8 @@ F5_SIGNS = ("Request Rejected", "The requested URL was rejected",
             "support ID", "TSPD", "bobcmn")
 BAD_CREDENTIALS = "Neplatné přihlašovací údaje"
 LOGIN_ATTEMPTS = 3
+MAX_HOPS = 15
+REDIRECTS = (301, 302, 303, 307, 308)
 
 
 class PndError(Exception):
@@ -186,12 +190,63 @@ class PndClient:
                 await asyncio.sleep(3 * attempt)
         raise PndError(f"Přihlášení do PND selhalo ({LOGIN_ATTEMPTS}×): {last!r}")
 
+    def _store_missing_cookies(self, r: aiohttp.ClientResponse) -> list[str]:
+        """Doplní cookies, které aiohttp z odpovědi neuložil (přísnější parser)."""
+        stored = {c.key for c in self._session.cookie_jar}
+        missing = []
+        for raw in r.headers.getall("Set-Cookie", []):
+            first, *attrs = raw.split(";")
+            name, _, value = first.partition("=")
+            name, value = name.strip(), value.strip()
+            if not name or name in stored:
+                continue
+            opts = {}
+            for a in attrs:
+                k, _, v = a.strip().partition("=")
+                if k.lower() in ("path", "domain"):
+                    opts[k.lower()] = v.strip()
+            domain = opts.get("domain", "").lstrip(".").lower()
+            host = (r.url.host or "").lower()
+            if domain and host != domain and not host.endswith("." + domain):
+                continue  # cizí doména (např. .cez.cz z cezdistribuce.cz) – prohlížeč ji taky zahodí
+            missing.append(name)
+            try:
+                m: Morsel = Morsel()
+                m.set(name, value, value)
+                for k, v in opts.items():
+                    m[k] = v
+                self._session.cookie_jar.update_cookies({name: m}, response_url=r.url)
+            except (CookieError, ValueError) as err:
+                _LOGGER.warning("PND: cookie %s nelze uložit: %s", name, err)
+        return missing
+
+    async def _follow(self, method: str, url: URL | str, data: Any = None
+                      ) -> tuple[int, URL, str]:
+        """Ruční sledování přesměrování (Location beze změny kódování, jako requests)."""
+        url = URL(url) if isinstance(url, str) else url
+        chain: list[str] = []
+        for _ in range(MAX_HOPS):
+            async with self._session.request(
+                method, url, data=data, headers=HEADERS,
+                allow_redirects=False, timeout=TIMEOUT,
+            ) as r:
+                missing = self._store_missing_cookies(r)
+                hop = f"{r.status} {method} {url.host}{url.path}"
+                if missing:
+                    hop += f" (doplněné cookies: {missing})"
+                chain.append(hop)
+                _LOGGER.debug("PND %s", hop)
+                if r.status not in REDIRECTS:
+                    return r.status, r.url, await r.text()
+                loc = URL(r.headers.get("Location", ""), encoded=True)
+                url = loc if loc.is_absolute() else r.url.join(loc)
+                if r.status in (301, 302, 303):
+                    method, data = "GET", None
+        raise PndError(f"Příliš mnoho přesměrování: {chain}")
+
     async def _login_once(self) -> None:
         # 1) PND -> OIDC -> CAS přihlašovací formulář
-        async with self._session.get(BASE, headers=HEADERS, timeout=TIMEOUT) as r:
-            text = await r.text()
-            form_url = r.url
-            _LOGGER.debug("PND login 1: %s %s", r.status, form_url.with_query(None))
+        _status, form_url, text = await self._follow("GET", BASE)
         self._check_f5(text, "CAS formulář")
         if CAS_LOGIN not in str(form_url):
             raise PndError(f"PND nepřesměrovalo na CAS login, ale na {form_url.with_query(None)}")
@@ -207,18 +262,13 @@ class PndClient:
             "_eventId": "submit",
             "geolocation": "",
         }
-        async with self._session.post(form_url, data=form, headers=HEADERS,
-                                      timeout=TIMEOUT) as r:
-            text = await r.text()
-            final = r.url
-            _LOGGER.debug("PND login 2: %s %s (redirecty: %s)", r.status,
-                          final.with_query(None), [str(h.url.with_query(None)) for h in r.history])
+        status, final, text = await self._follow("POST", form_url, data=form)
         if BAD_CREDENTIALS in text:
             raise PndAuthError("CAS: neplatné přihlašovací údaje")
         self._check_f5(text, "CAS přihlášení")
         if final.host != "pnd.cezdistribuce.cz":
             raise PndError(f"Po přihlášení jsme skončili na {final.with_query(None)} "
-                           f"(HTTP {r.status})")
+                           f"(HTTP {status})")
 
     async def _json(self, method: str, url: str, body: Any = None) -> Any:
         """Volání JSON API; při ztrátě session se jednou přihlásí znovu."""
