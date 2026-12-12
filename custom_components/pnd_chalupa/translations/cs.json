@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "PND ČEZ Distribuce",
-        "description": "Přihlášení do Portálu naměřených dat (e-mail a heslo, ne Google/Apple). Číslo elektroměru (ELM) najdeš v PND u odběrného místa.",
+        "description": "Přihlášení do Portálu naměřených dat (e-mail a heslo, ne Google/Apple). Číslo elektroměru (ELM) najdeš v PND u odběrného místa.\n\n{error}",
         "data": {
           "name": "Název",
           "username": "E-mail",
@@ -14,7 +14,7 @@
       },
       "reauth_confirm": {
         "title": "PND – nové heslo",
-        "description": "Přihlášení pro {username} přestalo fungovat. Zadej aktuální heslo.",
+        "description": "Přihlášení pro {username} přestalo fungovat. Zadej aktuální heslo.\n\n{error}",
         "data": {
           "password": "Heslo"
         }
@@ -22,8 +22,9 @@
     },
     "error": {
       "invalid_auth": "Neplatné přihlašovací údaje.",
-      "cannot_connect": "Nepodařilo se spojit s PND (případně blokace firewallu).",
-      "elm_not_found": "Tento elektroměr v účtu PND není."
+      "cannot_connect": "Nepodařilo se spojit s PND – podrobnosti v popisu nahoře a v logu.",
+      "elm_not_found": "Tento elektroměr v účtu PND není.",
+      "unknown": "Neočekávaná chyba – podrobnosti v popisu nahoře a v logu."
     },
     "abort": {
       "already_configured": "Tento elektroměr už je nastavený.",

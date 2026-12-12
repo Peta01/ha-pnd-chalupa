@@ -6,6 +6,7 @@ Přihlášení: Apereo CAS (mepas.cez.cz) -> OIDC -> session cookies PND.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 from dataclasses import dataclass
@@ -190,6 +191,7 @@ class PndClient:
         async with self._session.get(BASE, headers=HEADERS, timeout=TIMEOUT) as r:
             text = await r.text()
             form_url = r.url
+            _LOGGER.debug("PND login 1: %s %s", r.status, form_url.with_query(None))
         self._check_f5(text, "CAS formulář")
         if CAS_LOGIN not in str(form_url):
             raise PndError(f"PND nepřesměrovalo na CAS login, ale na {form_url.with_query(None)}")
@@ -209,32 +211,46 @@ class PndClient:
                                       timeout=TIMEOUT) as r:
             text = await r.text()
             final = r.url
+            _LOGGER.debug("PND login 2: %s %s (redirecty: %s)", r.status,
+                          final.with_query(None), [str(h.url.with_query(None)) for h in r.history])
         if BAD_CREDENTIALS in text:
             raise PndAuthError("CAS: neplatné přihlašovací údaje")
         self._check_f5(text, "CAS přihlášení")
         if final.host != "pnd.cezdistribuce.cz":
-            raise PndError(f"Po přihlášení jsme skončili na {final.with_query(None)}")
+            raise PndError(f"Po přihlášení jsme skončili na {final.with_query(None)} "
+                           f"(HTTP {r.status})")
 
     async def _json(self, method: str, url: str, body: Any = None) -> Any:
         """Volání JSON API; při ztrátě session se jednou přihlásí znovu."""
         for retry in (False, True):
             if not self._logged_in:
                 await self.login()
+            headers = JSON_HEADERS if body is not None else {
+                k: v for k, v in JSON_HEADERS.items() if k != "Content-Type"}
             async with self._session.request(
-                method, url, json=body, headers=JSON_HEADERS,
+                method, url, json=body, headers=headers,
                 allow_redirects=False, timeout=TIMEOUT,
             ) as r:
                 ctype = r.headers.get("Content-Type", "")
-                if r.status in (301, 302, 303, 307, 401) or "json" not in ctype:
-                    text = await r.text()
-                    self._check_f5(text, url)
+                text = await r.text()
+                where = url.removeprefix(BASE)
+                _LOGGER.debug("PND %s %s -> %s %s (%s B)", method, where, r.status,
+                              ctype, len(text))
+                if r.status in (301, 302, 303, 307, 308, 401):
+                    # session vypršela -> přihlásit znovu
                     self._logged_in = False
                     if retry:
-                        raise PndError(f"{url}: HTTP {r.status} {ctype} i po přihlášení")
+                        loc = r.headers.get("Location", "").split("?")[0]
+                        raise PndError(f"{where}: HTTP {r.status} -> {loc} i po přihlášení")
                     continue
+                self._check_f5(text, where)
                 if r.status >= 400:
-                    raise PndError(f"{url}: HTTP {r.status}")
-                return await r.json(content_type=None)
+                    raise PndError(f"{where}: HTTP {r.status} {ctype} {text[:200]!r}")
+                try:
+                    return json.loads(text)
+                except ValueError as err:
+                    raise PndError(f"{where}: HTTP {r.status} {ctype}, není JSON: "
+                                   f"{text[:200]!r}") from err
         raise AssertionError("unreachable")
 
     async def definition(self) -> Any:

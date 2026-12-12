@@ -137,7 +137,12 @@ class PndCoordinator(DataUpdateCoordinator[PndData]):
 
     async def _check_elm(self) -> None:
         """ČEZ může vyměnit elektroměr -> ELM zmizí z definice účtu."""
-        definition = await self.client.definition()
+        try:
+            definition = await self.client.definition()
+        except PndError as err:
+            # kontrola je jen pojistka – stahování dat kvůli ní nezastavovat
+            _LOGGER.warning("PND: definici účtu nelze načíst, kontrola ELM přeskočena: %s", err)
+            return
         issue_id = f"elm_missing_{self.elm}"
         if self.elm in str(definition):
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)

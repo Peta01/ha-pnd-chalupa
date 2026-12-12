@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "PND ČEZ Distribuce",
-        "description": "Sign in to the Measured Data Portal (e-mail and password, not Google/Apple). The electricity meter number (ELM) is shown in PND.",
+        "description": "Sign in to the Measured Data Portal (e-mail and password, not Google/Apple). The electricity meter number (ELM) is shown in PND.\n\n{error}",
         "data": {
           "name": "Name",
           "username": "E-mail",
@@ -14,7 +14,7 @@
       },
       "reauth_confirm": {
         "title": "PND – new password",
-        "description": "Sign-in for {username} stopped working. Enter the current password.",
+        "description": "Sign-in for {username} stopped working. Enter the current password.\n\n{error}",
         "data": {
           "password": "Password"
         }
@@ -22,8 +22,9 @@
     },
     "error": {
       "invalid_auth": "Invalid credentials.",
-      "cannot_connect": "Cannot connect to PND (or blocked by firewall).",
-      "elm_not_found": "This meter is not in the PND account."
+      "cannot_connect": "Cannot connect to PND – details above and in the log.",
+      "elm_not_found": "This meter is not in the PND account.",
+      "unknown": "Unexpected error – details above and in the log."
     },
     "abort": {
       "already_configured": "This meter is already configured.",

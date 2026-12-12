@@ -1,8 +1,9 @@
 """Konfigurace přes UI: e-mail + heslo do PND, číslo elektroměru, historie od."""
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import aiohttp
@@ -22,28 +23,48 @@ from homeassistant.util import dt as dt_util
 from .const import CONF_ELM, CONF_HISTORY_FROM, DEFAULT_HISTORY_DAYS, DOMAIN
 from .pnd import PndAuthError, PndClient, PndError
 
+_LOGGER = logging.getLogger(__name__)
+
 PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 EMAIL = TextSelector(TextSelectorConfig(type=TextSelectorType.EMAIL))
 
 
 class PndConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+    _error_detail = ""
 
     async def _validate(self, username: str, password: str, elm: str | None) -> dict[str, str]:
+        self._error_detail = ""
         session = async_create_clientsession(
             self.hass, auto_cleanup=False, cookie_jar=aiohttp.CookieJar())
         try:
             client = PndClient(session, username, password)
             await client.login()
-            if elm is not None and elm not in str(await client.definition()):
+            if elm is not None and not await self._elm_exists(client, elm):
                 return {CONF_ELM: "elm_not_found"}
         except PndAuthError:
             return {"base": "invalid_auth"}
-        except (PndError, aiohttp.ClientError, TimeoutError):
+        except (PndError, aiohttp.ClientError, TimeoutError) as err:
+            _LOGGER.warning("PND: ověření přihlášení selhalo: %r", err)
+            self._error_detail = repr(err)
             return {"base": "cannot_connect"}
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.exception("PND: neočekávaná chyba při ověření")
+            self._error_detail = repr(err)
+            return {"base": "unknown"}
         finally:
-            await session.close()
+            session.detach()  # sdílený konektor HA se nezavírá
         return {}
+
+    async def _elm_exists(self, client: PndClient, elm: str) -> bool:
+        """ELM v definici účtu; když definice nejde načíst, zkusit stáhnout data."""
+        try:
+            return elm in str(await client.definition())
+        except PndError as err:
+            _LOGGER.warning("PND: definici účtu nelze načíst (%s), ověřuji ELM daty", err)
+        day = date.today() - timedelta(days=3)
+        payload = await client.fetch_raw(elm, day, day + timedelta(days=1))
+        return bool(payload.get("hasData"))
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -71,6 +92,7 @@ class PndConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(schema, user_input or {}),
             errors=errors,
+            description_placeholders={"error": self._error_detail},
         )
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
@@ -90,6 +112,7 @@ class PndConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="reauth_confirm",
             data_schema=vol.Schema({vol.Required(CONF_PASSWORD): PASSWORD}),
-            description_placeholders={"username": entry.data[CONF_USERNAME]},
+            description_placeholders={"username": entry.data[CONF_USERNAME],
+                                      "error": self._error_detail},
             errors=errors,
         )
