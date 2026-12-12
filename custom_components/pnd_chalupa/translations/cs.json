@@ -1,0 +1,72 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "PND ČEZ Distribuce",
+        "description": "Přihlášení do Portálu naměřených dat (e-mail a heslo, ne Google/Apple). Číslo elektroměru (ELM) najdeš v PND u odběrného místa.",
+        "data": {
+          "name": "Název",
+          "username": "E-mail",
+          "password": "Heslo",
+          "elm": "Číslo elektroměru (ELM)",
+          "history_from": "Stáhnout historii od"
+        }
+      },
+      "reauth_confirm": {
+        "title": "PND – nové heslo",
+        "description": "Přihlášení pro {username} přestalo fungovat. Zadej aktuální heslo.",
+        "data": {
+          "password": "Heslo"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Neplatné přihlašovací údaje.",
+      "cannot_connect": "Nepodařilo se spojit s PND (případně blokace firewallu).",
+      "elm_not_found": "Tento elektroměr v účtu PND není."
+    },
+    "abort": {
+      "already_configured": "Tento elektroměr už je nastavený.",
+      "reauth_successful": "Heslo uloženo."
+    }
+  },
+  "entity": {
+    "datetime": {
+      "period_start": {
+        "name": "Období od"
+      },
+      "period_end": {
+        "name": "Období do"
+      }
+    },
+    "sensor": {
+      "period_kwh": {
+        "name": "Spotřeba za období"
+      },
+      "last_day_kwh": {
+        "name": "Spotřeba za poslední den"
+      },
+      "month_kwh": {
+        "name": "Spotřeba tento měsíc"
+      },
+      "last_data": {
+        "name": "Data do"
+      },
+      "period_kwh_vt": {
+        "name": "Spotřeba za období VT"
+      },
+      "period_kwh_nt": {
+        "name": "Spotřeba za období NT"
+      },
+      "period_price": {
+        "name": "Cena za období"
+      }
+    }
+  },
+  "issues": {
+    "elm_missing": {
+      "title": "Elektroměr {elm} zmizel z PND",
+      "description": "Elektroměr {elm} už v účtu PND není – ČEZ ho nejspíš vyměnil. Smaž integraci a přidej ji znovu s novým číslem elektroměru (najdeš v PND). Stažená data zůstanou v databázi."
+    }
+  }
+}

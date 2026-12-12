@@ -1,0 +1,72 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "PND ČEZ Distribuce",
+        "description": "Sign in to the Measured Data Portal (e-mail and password, not Google/Apple). The electricity meter number (ELM) is shown in PND.",
+        "data": {
+          "name": "Name",
+          "username": "E-mail",
+          "password": "Password",
+          "elm": "Meter number (ELM)",
+          "history_from": "Download history from"
+        }
+      },
+      "reauth_confirm": {
+        "title": "PND – new password",
+        "description": "Sign-in for {username} stopped working. Enter the current password.",
+        "data": {
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid credentials.",
+      "cannot_connect": "Cannot connect to PND (or blocked by firewall).",
+      "elm_not_found": "This meter is not in the PND account."
+    },
+    "abort": {
+      "already_configured": "This meter is already configured.",
+      "reauth_successful": "Password saved."
+    }
+  },
+  "entity": {
+    "datetime": {
+      "period_start": {
+        "name": "Period start"
+      },
+      "period_end": {
+        "name": "Period end"
+      }
+    },
+    "sensor": {
+      "period_kwh": {
+        "name": "Consumption in period"
+      },
+      "last_day_kwh": {
+        "name": "Consumption last day"
+      },
+      "month_kwh": {
+        "name": "Consumption this month"
+      },
+      "last_data": {
+        "name": "Data until"
+      },
+      "period_kwh_vt": {
+        "name": "Consumption in period (high tariff)"
+      },
+      "period_kwh_nt": {
+        "name": "Consumption in period (low tariff)"
+      },
+      "period_price": {
+        "name": "Cost in period"
+      }
+    }
+  },
+  "issues": {
+    "elm_missing": {
+      "title": "Meter {elm} disappeared from PND",
+      "description": "Meter {elm} is no longer in the PND account – probably replaced. Remove and re-add the integration with the new meter number. Stored data is kept."
+    }
+  }
+}

@@ -1,0 +1,33 @@
+# Ceník a HDO pro integraci PND chalupa.
+# Při prvním startu se zkopíruje do /config/pnd_chalupa_cenik.yaml – upravuj tam.
+# Změny se projeví při dalším výpočtu (změna období nebo denní stažení), bez restartu.
+# Všechny ceny BEZ DPH; DPH se přičte sazbou `dph` (uživatel není plátce DPH).
+
+dph: 0.21
+
+# HDO – povel 405D45H2130000000001, relé |1 (VT = blokace přímotopů, zbytek dne NT).
+# Při změně rozpisu PŘIDEJ nový záznam s novým `platnost_od` (starý nech kvůli historii).
+hdo:
+  - platnost_od: 2025-01-01   # rozpis ověřen 2026-12-12, dřívější neznámý
+    vt:
+      pracovni_den: ["07:50-08:50", "11:15-12:15", "18:05-19:05", "20:50-21:50"]
+      vikend:       ["08:05-09:05", "12:05-13:05", "15:00-16:00", "19:00-20:00"]
+
+# Ceníky po obdobích (platnost včetně obou dnů). Den bez ceníku se ohlásí
+# v atributu `chybi_cenik` senzoru ceny.
+ceny:
+  # Distribuce: ERÚ věstník 14/2026, ČEZ Distribuce, D45d; obchod: ČEZ Prodej Refix (do 4. 12. 2027)
+  # Rok 2026 se záměrně počítá cenami 2027 (rozhodnutí 2026-12-12).
+  - platnost_od: 2026-01-01
+    platnost_do: 2027-12-04
+    za_mwh_bez_dph:             # Kč/MWh
+      silova_elektrina: {vt: 2520.00, nt: 2520.00}
+      distribuce:       {vt: 881.36,  nt: 137.31}
+      systemove_sluzby: {vt: 121.44,  nt: 121.44}
+      poze:             {vt: 0,       nt: 0}
+      dan:              {vt: 28.30,   nt: 28.30}
+    mesicne_bez_dph:            # Kč/měsíc, na období se rozpočítá podle času (dny v měsíci)
+      stala_platba_obchodnika: 128.00
+      jistic_3x32A: 775.00
+      nesitova_infrastruktura: 14.88
+  # TODO: od 5. 12. 2027 nová obchodní cena (konec Refixu), od 1. 1. 2028 nové regulované ceny
