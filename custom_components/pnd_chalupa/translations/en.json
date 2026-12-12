@@ -34,10 +34,10 @@
   "entity": {
     "datetime": {
       "period_start": {
-        "name": "Period start"
+        "name": "Period 1 – start"
       },
       "period_end": {
-        "name": "Period end"
+        "name": "Period 2 – end"
       }
     },
     "sensor": {

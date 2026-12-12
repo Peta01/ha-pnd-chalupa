@@ -34,10 +34,10 @@
   "entity": {
     "datetime": {
       "period_start": {
-        "name": "Období od"
+        "name": "Období 1 – od"
       },
       "period_end": {
-        "name": "Období do"
+        "name": "Období 2 – do"
       }
     },
     "sensor": {

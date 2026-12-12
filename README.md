@@ -9,7 +9,7 @@ spotřebu (VT/NT podle HDO) a cenu za libovolné období – např. za pobyt hos
 - denní stažení dat ve 4:36 (při chybějících datech opakuje po hodině), historie volitelně zpět
 - data v `/config/pnd_chalupa.sqlite3` (mimo databázi recorderu)
 - externí hodinová statistika `pnd_chalupa:odber_<ELM>` pro Energy dashboard
-- entity **Období od / Období do** → senzory **Spotřeba za období** (celkem, VT, NT) a **Cena za období** (s DPH, rozpis v atributech)
+- entity **Období 1 – od / Období 2 – do** → senzory **Spotřeba za období** (celkem, VT, NT) a **Cena za období** (s DPH, rozpis v atributech)
 - hlášení v Opravách, když elektroměr zmizí z účtu PND (výměna elektroměru)
 
 ## Instalace
