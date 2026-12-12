@@ -190,15 +190,20 @@ class PndClient:
                 await asyncio.sleep(3 * attempt)
         raise PndError(f"Přihlášení do PND selhalo ({LOGIN_ATTEMPTS}×): {last!r}")
 
-    def _store_missing_cookies(self, r: aiohttp.ClientResponse) -> list[str]:
-        """Doplní cookies, které aiohttp z odpovědi neuložil (přísnější parser)."""
-        stored = {c.key for c in self._session.cookie_jar}
-        missing = []
+    def _store_missing_cookies(self, r: aiohttp.ClientResponse) -> tuple[list[str], list[str]]:
+        """Ověří, že cookies z odpovědi jsou v jaru s novou hodnotou; jinak je doplní.
+
+        aiohttp (Python 3.14) některé Set-Cookie zahodí – typicky novou JSESSIONID
+        PND po přihlášení – a pak vznikne smyčka PND <-> CAS.
+        Vrací (názvy nastavovaných cookies, názvy doplněných ručně).
+        """
+        host = (r.url.host or "").lower()
+        seen, fixed = [], []
         for raw in r.headers.getall("Set-Cookie", []):
             first, *attrs = raw.split(";")
             name, _, value = first.partition("=")
             name, value = name.strip(), value.strip()
-            if not name or name in stored:
+            if not name:
                 continue
             opts = {}
             for a in attrs:
@@ -206,10 +211,18 @@ class PndClient:
                 if k.lower() in ("path", "domain"):
                     opts[k.lower()] = v.strip()
             domain = opts.get("domain", "").lstrip(".").lower()
-            host = (r.url.host or "").lower()
             if domain and host != domain and not host.endswith("." + domain):
                 continue  # cizí doména (např. .cez.cz z cezdistribuce.cz) – prohlížeč ji taky zahodí
-            missing.append(name)
+            seen.append(name)
+            want_domain = domain or host
+            ok = any(
+                c.key == name and value in (c.value, c.coded_value)
+                and (c["domain"] or "").lstrip(".").lower() in (want_domain, "")
+                for c in self._session.cookie_jar
+            )
+            if ok or not value:
+                continue
+            fixed.append(name)
             try:
                 m: Morsel = Morsel()
                 m.set(name, value, value)
@@ -218,7 +231,7 @@ class PndClient:
                 self._session.cookie_jar.update_cookies({name: m}, response_url=r.url)
             except (CookieError, ValueError) as err:
                 _LOGGER.warning("PND: cookie %s nelze uložit: %s", name, err)
-        return missing
+        return seen, fixed
 
     async def _follow(self, method: str, url: URL | str, data: Any = None
                       ) -> tuple[int, URL, str]:
@@ -230,10 +243,12 @@ class PndClient:
                 method, url, data=data, headers=HEADERS,
                 allow_redirects=False, timeout=TIMEOUT,
             ) as r:
-                missing = self._store_missing_cookies(r)
+                seen, fixed = self._store_missing_cookies(r)
                 hop = f"{r.status} {method} {url.host}{url.path}"
-                if missing:
-                    hop += f" (doplněné cookies: {missing})"
+                if seen:
+                    hop += f" set={seen}"
+                if fixed:
+                    hop += f" doplněno={fixed}"
                 chain.append(hop)
                 _LOGGER.debug("PND %s", hop)
                 if r.status not in REDIRECTS:
